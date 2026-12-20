@@ -74,6 +74,93 @@ async function publisher(id){
  if(!team.length||!block||!local.some(a=>norm(a.name).length>=5&&norm(block).includes(norm(a.name))))return null
  return {shen:team.includes(0),date:date&&/^\d{4}-\d\d-\d\d$/.test(date)&&date<=today?date:null}
 }
+// A title fingerprint is a corroborating signal, not an author ID. Public profile
+// https://www.researchgate.net/profile/Xihui-Shen and /2, journal entries only.
+const fingerprints=new Set('nnpili lwavtk bbujdp 190g95m wddf2o 1jqcxuf glgnvy cbvn4b 1d1ewic 1wowwkq 5bp5a9 1ab5pq0 1n8e9wl 1bnuegj 1jn55l9 19qrjee 1srakcs 1uwklog biamw9 1tb8a9h 1fye1tc 1737lc4 1ng0lde 11i9kla wg5dqv v2s9uy 181ag8b bf5us9 ykvcn2 137sjct 1htreky q0di9x lc18rt bgmsmt lau9bd ktt5wb 1o8rlkt nv99ez 1qcql2z 1er5v30 fb7i6c 1nx6h12 r08mgk 1uc9xf4 1jv3sxa 19ae2yy ob0ovv 639xln 8putqb gq08dt 5vpdne 167ww7j 1p6uhgx 1624h5g uutwjj dsqcj5 r6b1jj 1wnfnxm 11mdt9f ob5fyk 1oacslv zpcuen ycxvlv eglm5d 19ofpu9 rz2l2t 84frji ijqshj 1oul0q5 7nvx2t 1oqqzr7 3i6mew 26gz74 1hrn3yc 19p032a 1wb2va8 1xdrdeq 1qq4ezq 1etjbhm cqsdvk sozgok 18i9mki lecaai 12vp415 1ciqqsv 1vjsepa 1912oys 1dmc5ks ltjee7 1j47ql4 1r93sn8 krgvqn 1ntbu24 jdwdpp og87zq 1d3xkz7 n9dkfa 1bvu0h9 zlwh82 n1czbh 1e34at1 p83nwm oy9bd m5yocc fzywjb 14l4zea 1gw2fjd 18anwnj 1j43zz5 r7thx3 lpbxka 9xdj0l gtijjq 1541v3i 1mifxcy yby06n 1oqe35z 61x1g9 wbmhbo 1i28z7s 1uq1sj 1fb7gb1 qob9vp 1i2q3vp 4rel0x ix06ee 1kohznn e4q5mz u1n2av 13ja3fl 1nzs5i4 1bo73lq 1jjh3nm jiomy8 qkz2qf 3c5ebh 109mml9 137cu66 1izcb3q 1nglnas 1wkt9wf 1g7sc1x 364o1j b3omq9 1viloo9 q1cxuj 145c9gk 18m7x1'.split(' '))
+function listed(title){
+ let h=1779033703
+ for(const c of clean(title).toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,52))h=Math.imul(h^c.charCodeAt(0),3432918353)
+ return fingerprints.has((h>>>0).toString(36))
+}
+const orcid='0000-0001-6867-8887'
+const shenName=s=>member(s)===0||s==='沈锡辉'
+const nw=s=>/northwest(aandf|af|agricultur(e|al)(and)?forestry)university/.test(norm(s))||/西北农林科技大学/.test(s)
+const exclude=t=>/^(?:publisher.s |author |editorial )?(?:correction\b|erratum\b|corrigendum\b|retraction\b|supplementary |supplemental |supporting information|addendum\b|peer review\b|withdrawn\b|retracted\b)|remote sensing-based integrated approach/i.test(clean(t))
+const affiliationText=a=>[...(a.raw_affiliation_strings||[]),...(a.affiliations||[]).map(x=>x.raw_affiliation_string)].filter(Boolean)
+function personalOA(w){
+ const a=(w.authorships||[]).find(x=>shenName(x.author?.display_name)||shenName(x.raw_author_name)||x.author?.orcid?.endsWith(orcid))
+ if(!a||w.is_retracted||!['article','review'].includes(w.type)||w.primary_location?.source?.type!=='journal'||exclude(w.title))return false
+ return a.author?.orcid?.endsWith(orcid)||affiliationText(a).some(nw)||listed(w.title)||a.institutions?.some(i=>i.id?.endsWith('/I89652312'))
+}
+const crossName=a=>shenName((a.given||'')+' '+(a.family||''))
+function personalCR(w){
+ const a=w.author?.find(x=>crossName(x)||x.ORCID?.endsWith(orcid))
+ if(!a||exclude(w.title?.[0]))return false
+ return a.ORCID?.endsWith(orcid)||a.affiliation?.some(f=>nw(f.name))||listed(w.title?.[0])
+}
+function historicalDate(w){
+ const ymd=w.published?.['date-parts']?.[0]
+ if(!ymd||ymd[0]>=Number(today.slice(0,4)))return null
+ return ymd.map(n=>String(n).padStart(2,'0')).join('-')
+}
+async function history(rows){
+ const older=rows.size<100||new Date().getUTCDay()===0&&new Date().getUTCHours()<4
+ const oa=new Map(),cr=new Map()
+ const initial=rows.size
+ const getOA=async(filter)=>{
+  const resp=await query(alex,{filter,per_page:100,select:fields+',type,is_retracted'})
+  if(!resp?.results)return
+  for(const w of resp.results){
+   const id=doiKey(w.doi)
+   if(okDoi(id)&&personalOA(w))oa.set(id,w)
+  }
+  console.log('ORCID group',filter,resp.meta?.count)
+ }
+ const base='authorships.author.orcid:'+orcid
+ const year=Number(today.slice(0,4))
+ const dateRanges=older?[[1990,2016],[2017,2020],[2021,2023],[2024,year]]:[[year-1,year]]
+ for(const [lo,hi] of dateRanges)await getOA(base+',publication_year:'+lo+'-'+hi)
+ // Obtain the resolved author ID from a known paper if ORCID filtering was incomplete.
+ if(oa.size<(older?90:3)){
+  const seed=await get(alex+'/https://doi.org/10.1038/s41467-023-43442-5')
+  const author=seed?.authorships?.find(a=>shenName(a.author?.display_name)||shenName(a.raw_author_name))?.author?.id?.split('/').pop()
+  if(/^A\d+$/.test(author))for(const [lo,hi] of dateRanges)await getOA('author.id:'+author+',publication_year:'+lo+'-'+hi)
+ }
+ for(const [lo,hi] of dateRanges){
+  const from=older?lo+'-01-01':iso(now-125*86400000)
+  const filter='type:journal-article,from-pub-date:'+from+',until-pub-date:'+(hi===year?(year+1)+'-12-31':hi+'-12-31')
+  const resp=await query(cross,{filter,'query.author':'Xihui Shen',rows:250,select:'DOI,title,container-title,author,published-online,published'})
+  if(!resp?.message?.items)continue
+  for(const w of resp.message.items){
+   const id=doiKey(w.DOI)
+   if(okDoi(id)&&(oa.has(id)||personalCR(w)))cr.set(id,w)
+  }
+ }
+ let resolved=0
+ for(const id of new Set([...oa.keys(),...cr.keys()])){
+  const w=oa.get(id), strict=w&&byline(w).corr&&byline(w).shen
+  const p=rows.get(id)
+  if(p){
+   p.shen=true
+   if(strict)delete p.personal
+   if(online(cr.get(id)))p.date=online(cr.get(id))
+   continue
+  }
+  let cw=cr.get(id)
+  if(!cw&&resolved<180){
+   cw=(await get(cross+'/'+encodeURIComponent(id)))?.message
+   resolved++
+  }
+  if(cw?.type&&cw.type!=='journal-article')continue
+  if(cw?.['published-online']?.['date-parts']?.[0]?.length===3&&!online(cw))continue
+  const date=online(cw)||historicalDate(cw||{})||(w?.publication_date<year+'-01-01'?w.publication_date:null)
+  const title=clean(cw?.title?.[0]||w?.title), journal=clean(cw?.['container-title']?.[0]||w?.primary_location?.source?.display_name)
+  if(!title||!journal||exclude(title)||!date||!/^\d{4}(-\d\d){0,2}$/.test(date)||date>today)continue
+  rows.set(id,{doi:id,title,journal,date,shen:true,checked:true,...(strict?{}:{personal:true})})
+ }
+ console.log('Historical bylines', {oa:oa.size,cr:cr.size,added:rows.size-initial,profileMatches:[...rows.values()].filter(x=>listed(x.title)).length})
+}
+
 async function papers(){
  const curated=JSON.parse(fs.readFileSync('index.html','utf8').split('<script id="archive" type="application/json">')[1].split('</script>')[0])
  const previous=JSON.parse(fs.readFileSync('papers.json','utf8').replace(/^\uFEFF/,''))
@@ -88,7 +175,7 @@ async function papers(){
  function addOA(batch){
   for(const w of batch){
    const key=doiKey(w.doi)
-   if(!okDoi(key)||rows.has(key))continue
+   if(!okDoi(key)||rows.has(key)&&!rows.get(key).personal)continue
    const b=byline(w)
    if(!b.team)continue
    evidence.set(key,b)
@@ -114,7 +201,7 @@ async function papers(){
   scans++;hits++
   for(const item of result.message.items){
    const id=doiKey(item.DOI)
-   if(!okDoi(id)||!online(item)||rows.has(id))continue
+   if(!okDoi(id)||!online(item)||rows.has(id)&&!rows.get(id).personal)continue
    const authors=item.author||[]
    const matches=authors.filter(a=>member(a.given+' '+a.family)!=null)
    if(!matches.length)continue
@@ -148,6 +235,7 @@ async function papers(){
    if(online(w))p.date=online(w)
    p.checked=true
  }
+ await history(rows)
  console.log({scans,failures,added,total:rows.size})
  if(!scans)throw Error('Metadata sources unavailable, preserving previous snapshot')
  return [...rows.values()].sort((a,b)=>b.date.localeCompare(a.date))
