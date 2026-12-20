@@ -1,22 +1,28 @@
-name: Daily publications
+name: Online publications
 on:
   schedule:
-    - cron: '17 23 * * *'
+    - cron: '17 */4 * * *'
   workflow_dispatch:
   push:
     paths: ['papers.js', '.github/workflows/papers.yml']
 permissions:
   contents: write
+concurrency:
+  group: online-publications
+  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          cp papers.js /tmp/query.cjs
-          echo 'papers().then(data=>{console.log(data.length);require("fs").writeFileSync("papers.json",JSON.stringify(data))})' >> /tmp/query.cjs
-          node /tmp/query.cjs
+      - name: Check online articles and corresponding affiliations
+        run: |
+          node -e "require('./papers.js').papers().then(rows=>require('fs').writeFileSync('papers.json',JSON.stringify(rows)))"
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add papers.json
-          git diff --cached --quiet || (git commit -m 'Refresh publications' && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh online publications'
+            git push
+          fi
