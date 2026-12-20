@@ -4,6 +4,9 @@ const members = ['Xihui Shen','Yao Wang','Huawei Gu','Shengzhi Guo','Changfu Li'
 const norm=s=>String(s||'').normalize('NFKD').toLowerCase().replace(/[^a-z]/g,'')
 const variants=new Map(members.flatMap((name,i)=>[name,name.split(' ').reverse().join(' ')].map(n=>[norm(n),i])))
 const member=name=>variants.get(norm(name))
+const faculty=new Set([0,1,2,4,6,7,8,9,10,11,12,13])
+const distinct=values=>[...new Set(values.filter(i=>Number.isInteger(i)))]
+const crMember=a=>member(a.given+' '+a.family)
 const college=aff=>{
  const s=norm(aff)
  return (/collegeoflifesciences?/.test(s)&&/northwest(af|aandf|agricultur(e|al)(and)?forestry)university/.test(s))||/西北农林科技大学.{0,6}生命科学学院/.test(aff)
@@ -24,7 +27,7 @@ function byline(work){
  const authors=work?.authorships||[]
  const local=authors.filter(affiliation)
  const team=local.map(a=>member(a.raw_author_name)??member(a.author?.display_name)).filter(i=>i!=null)
- return {team:team.length>0,shen:team.includes(0),corr:local.some(a=>a.is_corresponding===true)}
+ return {ids:distinct(team),team:team.length>0,shen:team.includes(0),corr:local.some(a=>a.is_corresponding===true)}
 }
 const wait=t=>new Promise(r=>setTimeout(r,t))
 let failures=0,scans=0
@@ -72,7 +75,7 @@ async function publisher(id){
  const block=clean(page.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<[^>]+>/g,' ')).match(/correspondence (?:to|should be addressed to)\s+(.{1,460}?)(?:\.(?:\s|$)|Ethics declarations|Author contributions)/i)?.[1]
  const team=local.map(a=>member(a.name)).filter(i=>i!=null)
  if(!team.length||!block||!local.some(a=>norm(a.name).length>=5&&norm(block).includes(norm(a.name))))return null
- return {shen:team.includes(0),date:date&&/^\d{4}-\d\d-\d\d$/.test(date)&&date<=today?date:null}
+ return {ids:distinct(team),shen:team.includes(0),date:date&&/^\d{4}-\d\d-\d\d$/.test(date)&&date<=today?date:null}
 }
 // A title fingerprint is a corroborating signal, not an author ID. Public profile
 // https://www.researchgate.net/profile/Xihui-Shen and /2, journal entries only.
@@ -82,6 +85,8 @@ function listed(title){
  for(const c of clean(title).toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,52))h=Math.imul(h^c.charCodeAt(0),3432918353)
  return fingerprints.has((h>>>0).toString(36))
 }
+// Manually reviewed namesakes, duplicate identifier and meeting abstract.
+const withheld=new Set(["10.21037/tcr-23-1940","10.4238/2015.april.13.2","10.1074/jbc.m110.172007","10.3724/sp.j.1206.2011.00513","10.1360/062004-32","10.4049/jimmunol.184.supp.89.29"])
 const orcid='0000-0001-6867-8887'
 const shenName=s=>member(s)===0||s==='沈锡辉'
 const nw=s=>/northwest(aandf|af|agricultur(e|al)(and)?forestry)university/.test(norm(s))||/西北农林科技大学/.test(s)
@@ -89,13 +94,13 @@ const exclude=t=>/^(?:publisher.s |author |editorial )?(?:correction\b|erratum\b
 const affiliationText=a=>[...(a.raw_affiliation_strings||[]),...(a.affiliations||[]).map(x=>x.raw_affiliation_string)].filter(Boolean)
 function personalOA(w){
  const a=(w.authorships||[]).find(x=>shenName(x.author?.display_name)||shenName(x.raw_author_name)||x.author?.orcid?.endsWith(orcid))
- if(!a||w.is_retracted||!['article','review'].includes(w.type)||w.primary_location?.source?.type!=='journal'||exclude(w.title))return false
- return a.author?.orcid?.endsWith(orcid)||affiliationText(a).some(nw)||listed(w.title)||a.institutions?.some(i=>i.id?.endsWith('/I89652312'))
+ if(!a||(!shenName(a.raw_author_name)&&!shenName(a.author?.display_name))||w.is_retracted||!['article','review'].includes(w.type)||w.primary_location?.source?.type!=='journal'||exclude(w.title))return false
+ return affiliationText(a).some(nw)||listed(w.title)||a.institutions?.some(i=>i.id?.endsWith('/I89652312'))||a.author?.orcid?.endsWith(orcid)&&!affiliationText(a).length
 }
 const crossName=a=>shenName((a.given||'')+' '+(a.family||''))
 function personalCR(w){
  const a=w.author?.find(x=>crossName(x)||x.ORCID?.endsWith(orcid))
- if(!a||exclude(w.title?.[0]))return false
+ if(!a||!crossName(a)||exclude(w.title?.[0]))return false
  return a.ORCID?.endsWith(orcid)||a.affiliation?.some(f=>nw(f.name))||listed(w.title?.[0])
 }
 function historicalDate(w){
@@ -112,7 +117,7 @@ async function history(rows){
   if(!resp?.results)return
   for(const w of resp.results){
    const id=doiKey(w.doi)
-   if(okDoi(id)&&personalOA(w))oa.set(id,w)
+   if(okDoi(id)&&!withheld.has(id)&&personalOA(w))oa.set(id,w)
   }
   console.log('ORCID group',filter,resp.meta?.count)
  }
@@ -133,7 +138,7 @@ async function history(rows){
   if(!resp?.message?.items)continue
   for(const w of resp.message.items){
    const id=doiKey(w.DOI)
-   if(okDoi(id)&&(oa.has(id)||personalCR(w)))cr.set(id,w)
+   if(okDoi(id)&&!withheld.has(id)&&(oa.has(id)||personalCR(w)))cr.set(id,w)
   }
  }
  let resolved=0
@@ -141,9 +146,9 @@ async function history(rows){
   const w=oa.get(id), strict=w&&byline(w).corr&&byline(w).shen
   const p=rows.get(id)
   if(p){
-   p.shen=true
+   p.shen=true;p.team=distinct([0,...(p.team||[])])
    if(strict)delete p.personal
-   if(online(cr.get(id)))p.date=online(cr.get(id))
+   if(online(cr.get(id))&&(!p.date||online(cr.get(id))<p.date||p.date.length<10))p.date=online(cr.get(id))
    continue
   }
   let cw=cr.get(id)
@@ -156,7 +161,7 @@ async function history(rows){
   const date=online(cw)||historicalDate(cw||{})||(w?.publication_date<year+'-01-01'?w.publication_date:null)
   const title=clean(cw?.title?.[0]||w?.title), journal=clean(cw?.['container-title']?.[0]||w?.primary_location?.source?.display_name)
   if(!title||!journal||exclude(title)||!date||!/^\d{4}(-\d\d){0,2}$/.test(date)||date>today)continue
-  rows.set(id,{doi:id,title,journal,date,shen:true,checked:true,...(strict?{}:{personal:true})})
+  rows.set(id,{doi:id,title,journal,date,team:distinct([0,...(w?byline(w).ids:[]),...(cw?.author||[]).filter(a=>a.affiliation?.some(f=>college(f.name))).map(crMember)]),shen:true,checked:true,...(strict?{}:{personal:true})})
  }
  console.log('Historical bylines', {oa:oa.size,cr:cr.size,added:rows.size-initial,profileMatches:[...rows.values()].filter(x=>listed(x.title)).length})
 }
@@ -164,7 +169,7 @@ async function history(rows){
 async function papers(){
  const curated=JSON.parse(fs.readFileSync('index.html','utf8').split('<script id="archive" type="application/json">')[1].split('</script>')[0])
  const previous=JSON.parse(fs.readFileSync('papers.json','utf8').replace(/^\uFEFF/,''))
- const archive=[...curated,...previous]
+ const archive=[...previous,...curated].filter(p=>!withheld.has(doiKey(p.doi)))
  const rows=new Map(archive.filter(p=>okDoi(p.doi)).map(p=>[doiKey(p.doi),p]))
  if(!rows.size)throw Error('Missing DOI archive')
  const candidates=new Map(),evidence=new Map()
@@ -179,7 +184,7 @@ async function papers(){
    const b=byline(w)
    if(!b.team)continue
    evidence.set(key,b)
-   if(b.corr&&!candidates.has(key))candidates.set(key,null)
+   if((b.corr||b.ids.some(i=>faculty.has(i)))&&!candidates.has(key))candidates.set(key,null)
   }
  }
  if(oaUp){
@@ -217,14 +222,19 @@ async function papers(){
  let added=0
  for(const [id,item] of candidates){
   const info=evidence.get(id)
-  const pub=info?.corr?null:await publisher(id)
-  if(!pub&&!info?.corr)continue
+  const crIds=distinct((item?.author||[]).filter(a=>a.affiliation?.some(f=>college(f.name))).map(crMember))
+  const ids=distinct([...(info?.ids||[]),...crIds])
+  const pub=info?.corr||ids.some(i=>faculty.has(i))?null:await publisher(id)
+  if(!pub&&!info?.corr&&!ids.some(i=>faculty.has(i)))continue
   const w=item||(await get(cross+'/'+encodeURIComponent(id)))?.message
   if(!w||doiKey(w.DOI)!==id||w.type&&w.type!=='journal-article')continue
   const date=online(w)||pub?.date
   if(!date)continue
   const p=record(id,w,info?.shen||pub?.shen||false,date)
   if(!p.title||!p.journal)continue
+  if(exclude(p.title))continue
+  p.team=distinct([...ids,...(pub?.ids||[]),...(rows.get(id)?.team||[])])
+  p.shen=p.team.includes(0);p.checked=true
   rows.set(id,p);added++
  }
  // Once per archived record replace historical issue dates with publisher online dates where available.
@@ -236,8 +246,11 @@ async function papers(){
    p.checked=true
  }
  await history(rows)
+ for(const p of rows.values())if(!p.team?.length&&p.shen)p.team=[0]
  console.log({scans,failures,added,total:rows.size})
  if(!scans)throw Error('Metadata sources unavailable, preserving previous snapshot')
+ for(const id of withheld)rows.delete(id)
+ for(const p of rows.values())p.title=p.title.replace(/&lt;\/?i&gt;/g,'').replace('inCorynebacterium','in Corynebacterium')
  return [...rows.values()].sort((a,b)=>b.date.localeCompare(a.date))
 }
 if(typeof module!=='undefined')module.exports={papers,byline,online,member,college}
