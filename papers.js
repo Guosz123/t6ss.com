@@ -1,10 +1,10 @@
 /* Invoked by GitHub Actions. The website uses only the resulting static metadata. */
 const fs = require('node:fs')
-const members = ['Xihui Shen','Yao Wang','Huawei Gu','Shengzhi Guo','Changfu Li','Qinmeng Liu','Junfeng Pan','Shuyu Li','Wenshuai Li','Lei Xu','Leilei Yang','Yantao Yang','Lei Zhang','Lingfang Zhu','Xiaoxiao Zhang']
+const members = ['Xihui Shen','Yao Wang','Huawei Gu','Shengzhi Guo','Changfu Li','Qinmeng Liu','Junfeng Pan','Shuyu Li','Wenshuai Li','Lei Xu','','Yantao Yang','Lei Zhang','Lingfang Zhu','Xiaoxiao Zhang']
 const norm=s=>String(s||'').normalize('NFKD').toLowerCase().replace(/[^a-z]/g,'')
-const variants=new Map(members.flatMap((name,i)=>[name,name.split(' ').reverse().join(' ')].map(n=>[norm(n),i])))
+const variants=new Map(members.flatMap((name,i)=>!name?[]:[name,name.split(' ').reverse().join(' ')].map(n=>[norm(n),i])))
 const member=name=>variants.get(norm(name))
-const faculty=new Set([0,1,2,4,6,7,8,9,10,11,12,13])
+const faculty=new Set([0,1,2,4,6,7,8,9,11,12,13])
 const distinct=values=>[...new Set(values.filter(i=>Number.isInteger(i)))]
 const crMember=a=>member(a.given+' '+a.family)
 const college=aff=>{
@@ -27,8 +27,20 @@ function byline(work){
  const authors=work?.authorships||[]
  const local=authors.filter(affiliation)
  const team=local.map(a=>member(a.raw_author_name)??member(a.author?.display_name)).filter(i=>i!=null)
- return {ids:distinct(team),team:team.length>0,shen:team.includes(0),corr:local.some(a=>a.is_corresponding===true)}
+ return {authors,ids:distinct(team),team:team.length>0,shen:team.includes(0),corr:local.some(a=>a.is_corresponding===true)}
 }
+// Keep affiliation filtering independent from the author roles shown in the UI.
+// Co-first credits require explicit attribution, never infer them from second place.
+const displayNames=['沈锡辉','王瑶','谷华玮','郭胜志','李长富','刘钦萌','潘君风','李书宇','李文帅','徐磊',null,'杨彦涛','张磊','朱玲芳','张笑笑']
+function credit(p,authors=[],cr={}){
+ const getId=a=>member(a.raw_author_name)??member(a.author?.display_name)
+ const verified=id=>p.team.includes(id)?displayNames[id]:null
+ const first=authors.length?getId(authors[0]):cr?.author?.length?crMember(cr.author[0]):null
+ p.first=[verified(first)].filter(Boolean)
+ p.corr=[...new Set(authors.filter(a=>a.is_corresponding===true).map(getId).map(verified).filter(Boolean))]
+ return p
+}
+
 const wait=t=>new Promise(r=>setTimeout(r,t))
 let failures=0,scans=0
 async function get(url,html=false){
@@ -163,13 +175,14 @@ async function history(rows){
   if(!title||!journal||exclude(title)||!date||!/^\d{4}(-\d\d){0,2}$/.test(date)||date>today)continue
   rows.set(id,{doi:id,title,journal,date,team:distinct([0,...(w?byline(w).ids:[]),...(cw?.author||[]).filter(a=>a.affiliation?.some(f=>college(f.name))).map(crMember)]),shen:true,checked:true,...(strict?{}:{personal:true})})
  }
+ for(const [id,p] of rows)if(!p.first)credit(p,oa.get(id)?.authorships,cr.get(id))
  console.log('Historical bylines', {oa:oa.size,cr:cr.size,added:rows.size-initial,profileMatches:[...rows.values()].filter(x=>listed(x.title)).length})
 }
 
 async function papers(){
  const curated=JSON.parse(fs.readFileSync('index.html','utf8').split('<script id="archive" type="application/json">')[1].split('</script>')[0])
  const previous=JSON.parse(fs.readFileSync('papers.json','utf8').replace(/^\uFEFF/,''))
- const archive=[...previous,...curated].filter(p=>!withheld.has(doiKey(p.doi)))
+ const archive=[...previous.filter(p=>p.team?.some(i=>members[i])),...curated].filter(p=>!withheld.has(doiKey(p.doi)))
  const rows=new Map(archive.filter(p=>okDoi(p.doi)).map(p=>[doiKey(p.doi),p]))
  if(!rows.size)throw Error('Missing DOI archive')
  const candidates=new Map(),evidence=new Map()
@@ -180,7 +193,7 @@ async function papers(){
  function addOA(batch){
   for(const w of batch){
    const key=doiKey(w.doi)
-   if(!okDoi(key)||rows.has(key)&&!rows.get(key).personal)continue
+   if(!okDoi(key)||rows.has(key))continue
    const b=byline(w)
    if(!b.team)continue
    evidence.set(key,b)
@@ -200,13 +213,13 @@ async function papers(){
  console.log('OpenAlex byline matches',evidence.size)
  // Crossref can include an online article even before an issue or subject index exists.
  let hits=0
- for(const name of members){
+ for(const name of members.filter(Boolean)){
   const result=await query(cross,{'query.author':name,'query.affiliation':'College of Life Sciences Northwest A&F University',filter:'type:journal-article,from-online-pub-date:'+start+',until-online-pub-date:'+today,rows:75,select:'DOI,title,container-title,published-online,author'})
   if(!result?.message?.items){if(hits===0&&failures>=4)break;continue}
   scans++;hits++
   for(const item of result.message.items){
    const id=doiKey(item.DOI)
-   if(!okDoi(id)||!online(item)||rows.has(id)&&!rows.get(id).personal)continue
+   if(!okDoi(id)||!online(item)||rows.has(id))continue
    const authors=item.author||[]
    const matches=authors.filter(a=>member(a.given+' '+a.family)!=null)
    if(!matches.length)continue
@@ -235,7 +248,7 @@ async function papers(){
   if(exclude(p.title))continue
   p.team=distinct([...ids,...(pub?.ids||[]),...(rows.get(id)?.team||[])])
   p.shen=p.team.includes(0);p.checked=true
-  rows.set(id,p);added++
+  credit(p,info?.authors,w);rows.set(id,p);added++
  }
  // Once per archived record replace historical issue dates with publisher online dates where available.
  if(hits)for(const [id,p] of rows){
@@ -246,11 +259,11 @@ async function papers(){
    p.checked=true
  }
  await history(rows)
- for(const p of rows.values())if(!p.team?.length&&p.shen)p.team=[0]
+ for(const [id,p] of rows){p.team=(p.team||[]).filter(i=>members[i]);if(!p.team.length)rows.delete(id);else if(!p.first)credit(p)}
  console.log({scans,failures,added,total:rows.size})
  if(!scans)throw Error('Metadata sources unavailable, preserving previous snapshot')
  for(const id of withheld)rows.delete(id)
  for(const p of rows.values())p.title=p.title.replace(/&lt;\/?i&gt;/g,'').replace('inCorynebacterium','in Corynebacterium')
  return [...rows.values()].sort((a,b)=>b.date.localeCompare(a.date))
 }
-if(typeof module!=='undefined')module.exports={papers,byline,online,member,college}
+if(typeof module!=='undefined')module.exports={papers,byline,online,member,college,credit}
