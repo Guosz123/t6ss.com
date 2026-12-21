@@ -103,7 +103,7 @@ article p{font-size:15px;color:#324457;line-height:1.85}
 .paper{display:grid;grid-template-columns:122px minmax(0,1fr) 44px;gap:25px;padding:27px 0;align-items:start;border-top:1px solid var(--line)}
 .paper time{font:15px/1.65 Consolas,monospace;color:#445d75}
 .paper .journal{font-size:15px;color:var(--blue);font-weight:600}
-.paper .author{font-size:13px;color:#4b6176;margin-left:14px;font-weight:500}
+
 .paper h3{margin:6px 0 0;font:500 21px/1.44 "Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;letter-spacing:-.012em}
 .open{height:42px;width:42px;justify-content:center;border:1px solid var(--line);border-radius:50%;transition:.22s;align-self:center}
 .paper:hover h3{color:var(--blue)}
@@ -176,7 +176,7 @@ aside p{font-size:14px;line-height:1.8;margin-top:9px}
 .person:nth-child(2) .monogram{background:#d3f6ee;color:#126656}.person:nth-child(3) .monogram{background:#eee4ff;color:#6a42b5}
 .tabs{flex-wrap:wrap;margin-top:18px;gap:9px}.tabs button{padding:8px 15px;gap:8px}.tabs button:hover{border-color:var(--blue)}
 .searchbox{width:min(100%,720px)}.searchbox .search{flex:1}
-.paper .author{display:block;margin:3px 0;line-height:1.7}
+
 .stamp b{font-size:clamp(19px,1.8vw,24px)}
 .moreNews summary{color:var(--blue);cursor:pointer;font-weight:600;margin-top:22px;width:fit-content}
 .moreNews .timeline{margin-top:12px}
@@ -186,13 +186,13 @@ aside p{font-size:14px;line-height:1.8;margin-top:9px}
 @media(max-width:640px){.line{display:grid;grid-template-columns:repeat(3,1fr);gap:0;text-align:center}.line a{padding:3px 0}.person,.g0 .person{gap:14px;padding:15px;align-items:flex-start}.person img{width:26%;max-width:108px}.person h4,.g0 h4{font-size:20px}.person p,.g0 p{font-size:14px}.bioLinks{gap:5px 12px;font-size:13px}.tabs{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tabs button{padding:7px 3px;gap:5px;font-size:13px;justify-content:center}.tabs span{font-size:12px}.stamp b:before{margin-right:8px}:root{scroll-padding-top:142px}.subteam{margin:28px 0 14px;font-size:21px}}
 @media(max-width:355px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .schoolLabel{color:var(--muted);margin:14px 0 0}.story h3 a:hover{color:var(--blue)}
-.stamp{font-style:normal}.roleHint{font-size:14px;color:var(--muted);margin:-5px 0 18px}
-.paper .author{display:flex;gap:4px 24px;flex-wrap:wrap;margin:7px 0}
-.paper .author b{font-weight:600;color:#11615c;margin-right:9px}
-.paper .author>span+span b{color:#2545a9}
-.paper .author>span{line-height:1.8}
+.stamp{font-style:normal}
+
+
+
+
 .searchbox input{flex:1;width:100%}.person:hover{transform:translateY(-2px)}
-@media(max-width:650px){.paper .author{display:grid;gap:1px}.roleHint{font-size:13px}}
+
 </style></head>
 <body id="top">
 <div class="bar"><nav class="wrap" aria-label="主导航">
@@ -432,7 +432,7 @@ aside p{font-size:14px;line-height:1.8;margin-top:9px}
 <div class="searchbox"><select id="year" aria-label="按发表年份筛选"><option value="">全部年份</option></select><label class="search"><svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg><input type="search" aria-label="检索论文" placeholder="标题、作者、期刊、年份或 DOI"></label><button type="button" id="clear">清空</button></div></div>
 <div class="graph"><div class="trendhead"><b id="trendLabel">历年发文</b><span>点击柱形筛选年份</span></div><div id="trend" role="group" aria-label="按年份查看论文"></div></div>
 <div class="ranges"><div class="source"><i></i><span id="scope"></span></div></div>
-<p class="roleHint">作者栏仅列已核实中文姓名的第一作者和通讯作者，含共同一作与共同通讯。完整署名请查看论文原文。</p><div id="list"></div><div id="status" aria-live="polite"></div><button id="more" class="action" hidden>查看更多 <svg class="arrow" style="rotate:135deg" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19L19 5M5 5H19V19"/></svg></button>
+<div id="list"></div><div id="status" aria-live="polite"></div><button id="more" class="action" hidden>查看更多 <svg class="arrow" style="rotate:135deg" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19L19 5M5 5H19V19"/></svg></button>
 <noscript>请启用 JavaScript 浏览论文列表。</noscript></div></section>
 </main>
 <footer id="join"><div class="wrap"><div><div class="eyebrow">CONTACT US</div><h2>联系我们</h2></div><div>
@@ -562,16 +562,9 @@ function show(){
  selected.slice(0,limit).forEach(p=>{
    const a=document.createElement('a')
    a.className='paper';a.href=href(p);a.target='_blank';a.rel='noopener noreferrer';a.title='DOI '+p.doi
-   a.innerHTML='<time></time><div><span class="journal"></span><span class="author"></span><h3 lang="en"></h3></div><div class="open"><svg aria-hidden="true" class="arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M5 5H19V19"/></svg></div>'
+   a.innerHTML='<time></time><div><span class="journal"></span><h3 lang="en"></h3></div><div class="open"><svg aria-hidden="true" class="arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M5 5H19V19"/></svg></div>'
    a.querySelector('time').textContent=p.date
    a.querySelector('.journal').textContent=p.journal
-   const box=a.querySelector('.author')
-   for(const [label,people] of [['第一作者',p.first],['通讯作者',p.corr]]){
-     if(!people.length)continue
-     const line=document.createElement('span'),role=document.createElement('b')
-     role.textContent=label;line.append(role);line.append(people.join('、'));box.append(line)
-   }
-   box.hidden=!p.first.length&&!p.corr.length
    a.querySelector('h3').textContent=p.title
    frag.append(a)
  })
